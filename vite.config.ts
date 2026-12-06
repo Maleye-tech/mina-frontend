@@ -4,10 +4,24 @@ import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import path from "node:path";
 
+const apiTarget =
+  process.env.VITE_API_PROXY_TARGET || "https://mina-backend-j03f.onrender.com";
+
 // Vite config — https://vitejs.dev/config/
 export default defineConfig({
   base: "/",
   plugins: [
+    {
+      name: "mina:isolate-dev-cache",
+      configResolved(config) {
+        if (config.command === "serve") {
+          // Un cache distinct par port évite que deux serveurs chargent deux copies de React.
+          Object.assign(config, {
+            cacheDir: path.resolve(__dirname, `node_modules/.vite-${config.server.port}`),
+          });
+        }
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -53,9 +67,19 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    strictPort: true,
     proxy: {
       "/api": {
-        target: "https://mina-backend-j03f.onrender.com",
+        target: apiTarget,
+        changeOrigin: true,
+      },
+    },
+  },
+  preview: {
+    port: 5173,
+    proxy: {
+      "/api": {
+        target: apiTarget,
         changeOrigin: true,
       },
     },
