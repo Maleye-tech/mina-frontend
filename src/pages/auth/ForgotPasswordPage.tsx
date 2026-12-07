@@ -13,7 +13,7 @@ export function ForgotPasswordPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    await authService.requestPasswordReset(value);
+    await authService.forgotPassword(value);
     setSent(true);
     setLoading(false);
   };

@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { LoaderCircle } from "lucide-react";
 import { roleMeta } from "../data/roleMeta";
+import { getSelectedSpace, spaceForPath, studentEntryPath } from "../lib/spaceStore";
 import { useAuthStore } from "../store/authStore";
 import type { Role } from "../types";
 
@@ -10,6 +11,7 @@ const STUDENT_EXCEPTIONS = [
   "/app/student/profil",
   "/espace/consentement",
   "/espace/anonymat",
+  "/choose-space",
 ];
 
 export function HydratingScreen() {
@@ -34,6 +36,13 @@ export function ProtectedRoute() {
     !STUDENT_EXCEPTIONS.some((path) => location.pathname.startsWith(path))
   )
     return <Navigate to={ONBOARDING_PATH} replace />;
+  if (
+    user.role === "student" &&
+    spaceForPath(location.pathname) &&
+    !STUDENT_EXCEPTIONS.some((path) => location.pathname.startsWith(path)) &&
+    !getSelectedSpace(user.id)
+  )
+    return <Navigate to="/choose-space" replace />;
   return <Outlet />;
 }
 
@@ -49,7 +58,10 @@ export function RoleGuard({ role }: { role: Role | Role[] }) {
     (roles.includes("admin") && (user.role === "admin" || user.role === "super_admin"));
 
   if (!isMatch) {
-    const fallbackHome = roleMeta[user.role]?.home ?? "/app/student";
+    const fallbackHome =
+      user.role === "student"
+        ? studentEntryPath(user)
+        : roleMeta[user.role]?.home ?? "/app/student";
     return <Navigate to={fallbackHome} replace />;
   }
   return <Outlet />;

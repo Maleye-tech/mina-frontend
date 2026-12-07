@@ -37,7 +37,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
     try {
-      const user = await authService.me();
+      const user = await authService.meSpace();
       set({ user, hydrated: true });
     } catch {
       clearToken();

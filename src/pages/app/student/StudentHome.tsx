@@ -17,6 +17,7 @@ import {
 import { Badge, Button, Card } from "../../../components/ui/Primitives";
 import { PageHeader } from "../../../components/dashboard/Common";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { LibraryHighlights } from "../../../components/library/LibraryHighlights";
 import { useAuthStore } from "../../../store/authStore";
 import { dashboardService } from "../../../services/dashboardService";
 import { flashcardsService } from "../../../services/flashcardsService";
@@ -126,6 +127,8 @@ export function StudentHome() {
           </div>
         </Card>
       )}
+
+      <LibraryHighlights />
 
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

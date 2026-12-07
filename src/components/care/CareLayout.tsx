@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ArrowLeftRight,
   Bell,
   CalendarDays,
   ClipboardList,
@@ -123,6 +124,15 @@ export function CareLayout() {
             {user.name}
           </p>
           <p className="truncate px-2 text-[10px] text-slate-400">{user.email}</p>
+          {!isProfessional && (
+            <button
+              type="button"
+              onClick={() => navigate("/choose-space")}
+              className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-xl px-3 text-xs font-extrabold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/8"
+            >
+              <ArrowLeftRight size={15} /> Changer d’espace
+            </button>
+          )}
           <button
             type="button"
             onClick={signOut}

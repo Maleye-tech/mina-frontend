@@ -4,6 +4,7 @@ import { AlertTriangle, GraduationCap } from "lucide-react";
 import { PageHeader } from "../../../components/dashboard/Common";
 import { Button } from "../../../components/ui/Primitives";
 import { ApiError } from "../../../lib/api";
+import { studentEntryPath } from "../../../lib/spaceStore";
 import { authService } from "../../../services/authService";
 import { useAuthStore } from "../../../store/authStore";
 import { toast } from "../../../store/toastStore";
@@ -53,8 +54,8 @@ export function OnboardingPage() {
   const completed = user?.studentProfile?.onboardingCompleted;
 
   useEffect(() => {
-    if (completed) {
-      navigate("/app/student", { replace: true });
+    if (completed && user) {
+      navigate(studentEntryPath(user), { replace: true });
       return;
     }
     let cancelled = false;
@@ -119,7 +120,7 @@ export function OnboardingPage() {
       const updated = await authService.submitOnboarding(body);
       setUser(updated);
       toast.success("Profil étudiant enregistré.");
-      navigate("/app/student", { replace: true });
+      navigate(studentEntryPath(updated), { replace: true });
     } catch (e) {
       const apiError = e instanceof ApiError ? e : new ApiError(0, (e as Error).message);
       setNeedsConsent(apiError.status === 403);

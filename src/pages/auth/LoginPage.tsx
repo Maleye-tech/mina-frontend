@@ -9,6 +9,7 @@ import { Badge, Button } from "../../components/ui/Primitives";
 import { AuthVisual } from "../../components/auth/AuthVisual";
 import { roleMeta } from "../../data/roleMeta";
 import { ApiError } from "../../lib/api";
+import { getSelectedSpace, SPACE_ROUTES } from "../../lib/spaceStore";
 import { useAuthStore } from "../../store/authStore";
 import type { User } from "../../types";
 
@@ -66,7 +67,16 @@ export function LoginPage() {
   const redirect = new URLSearchParams(location.search).get("redirect");
   const safeRedirect = redirect && /^\/(app|pro|espace)(?:\/|$)/.test(redirect) ? redirect : null;
   const go = (user: User) => {
-    navigate(safeRedirect ?? (roleMeta[user.role]?.home ?? "/app/student"));
+    if (safeRedirect) {
+      navigate(safeRedirect);
+      return;
+    }
+    if (user.role === "student") {
+      const space = getSelectedSpace(user.id);
+      navigate(space ? SPACE_ROUTES[space] : "/choose-space");
+      return;
+    }
+    navigate(roleMeta[user.role]?.home ?? "/app/student");
   };
   const submit = async (data: LoginForm) => {
     setServerError("");

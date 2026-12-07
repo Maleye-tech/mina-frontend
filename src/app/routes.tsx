@@ -58,6 +58,24 @@ export const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import("../pages/auth/AuthPages")).TwoFactorPage }),
   },
   {
+    path: "choose-space",
+    Component: ProtectedRoute,
+    HydrateFallback: HydratingScreen,
+    children: [
+      {
+        element: <RoleGuard role="student" />,
+        children: [
+          {
+            index: true,
+            lazy: async () => ({
+              Component: (await import("../pages/app/ChooseSpacePage")).ChooseSpacePage,
+            }),
+          },
+        ],
+      },
+    ],
+  },
+  {
     path: "pro",
     Component: ProtectedRoute,
     HydrateFallback: HydratingScreen,

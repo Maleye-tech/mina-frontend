@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { AlertTriangle, BadgeCheck, Download, MailCheck, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BadgeCheck, Download, MailCheck, Save, Trash2 } from "lucide-react";
 import { Button, Card } from "../../../components/ui/Primitives";
 import { PageHeader } from "../../../components/dashboard/Common";
 import { ApiError } from "../../../lib/api";
+import { getSelectedSpace, SPACE_LABELS } from "../../../lib/spaceStore";
 import { authService } from "../../../services/authService";
 import { privacyService } from "../../../services/privacyService";
 import { useAuthStore } from "../../../store/authStore";
@@ -229,6 +230,31 @@ export function ProfilePage() {
         </Card>
 
         <div className="space-y-5">
+          {user.role === "student" && (
+            <Card>
+              <h2 className="flex items-center gap-2 font-extrabold">
+                <ArrowLeftRight size={17} className="text-mina" />
+                Espace d’utilisation
+              </h2>
+              <p className="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                Espace actuel :{" "}
+                <strong className="text-ink dark:text-white">
+                  {(() => {
+                    const space = getSelectedSpace(user.id);
+                    return space ? SPACE_LABELS[space] : "Non choisi";
+                  })()}
+                </strong>
+                . Tu peux basculer entre Mina Care et Études médecine à tout moment.
+              </p>
+              <div className="mt-4">
+                <Button variant="secondary" onClick={() => navigate("/choose-space")}>
+                  <ArrowLeftRight size={15} />
+                  Changer d’espace
+                </Button>
+              </div>
+            </Card>
+          )}
+
           <Card>
             <h2 className="font-extrabold">Préférences et consentements</h2>
             <form onSubmit={saveSettings} className="mt-6 grid gap-5 sm:grid-cols-2">

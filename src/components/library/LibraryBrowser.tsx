@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Download,
   Headphones,
   LoaderCircle,
   Pencil,
@@ -650,6 +651,8 @@ export function LibraryBrowser() {
   const [podcasts, setPodcasts] = useState<FlatPaginated<Podcast> | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [disabled, setDisabled] = useState(false);
+  const [offlineBusy, setOfflineBusy] = useState(false);
   const [favBusy, setFavBusy] = useState<number | null>(null);
 
   const [detail, setDetail] = useState<{ tab: Tab; id: number } | null>(null);
@@ -673,7 +676,10 @@ export function LibraryBrowser() {
         setSubjects(subs);
         setLevels(lvls);
       } catch (e) {
-        if (!cancelled) toast.error(errorMessage(e));
+        if (!cancelled) {
+          if (e instanceof ApiError && e.status === 404) setDisabled(true);
+          else toast.error(errorMessage(e));
+        }
       }
     })();
     return () => {
@@ -713,11 +719,17 @@ export function LibraryBrowser() {
         setPodcasts(res);
         setContents(null);
       }
+      setDisabled(false);
     } catch (e) {
       if (seq !== seqRef.current) return;
       setContents(null);
       setPodcasts(null);
-      setLoadError(errorMessage(e));
+      if (e instanceof ApiError && e.status === 404) {
+        setDisabled(true);
+        setLoadError("");
+      } else {
+        setLoadError(errorMessage(e));
+      }
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }
@@ -819,6 +831,54 @@ export function LibraryBrowser() {
   const items: (LibraryContent | Podcast)[] = active ? active.data : [];
   const subjectColor = (id: number) => subjects.find((s) => s.id === id)?.color ?? "#94a3b8";
 
+  const prepareOffline = async () => {
+    if (offlineBusy) return;
+    setOfflineBusy(true);
+    try {
+      const manifest = await libraryService.offlineManifest();
+      try {
+        localStorage.setItem(
+          "mina-offline-manifest",
+          JSON.stringify({
+            generated_at: manifest.generated_at,
+            contents: manifest.contents.length,
+            podcasts: manifest.podcasts.length,
+          }),
+        );
+      } catch {
+        // le stockage local peut être plein ou indisponible
+      }
+      toast.success(
+        `Manifeste hors-ligne prêt : ${manifest.contents.length} contenu(s) et ${manifest.podcasts.length} podcast(s).`,
+      );
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setOfflineBusy(false);
+    }
+  };
+
+  if (disabled) {
+    return (
+      <EmptyState
+        icon={<BookOpen size={24} />}
+        title="Contenus d’études indisponibles"
+        description="Les contenus d’études ne sont pas disponibles pour le moment."
+        action={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setDisabled(false);
+              setReload((r) => r + 1);
+            }}
+          >
+            Réessayer
+          </Button>
+        }
+      />
+    );
+  }
+
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -838,6 +898,10 @@ export function LibraryBrowser() {
             </button>
           ))}
         </div>
+        <Button variant="secondary" loading={offlineBusy} onClick={() => void prepareOffline()}>
+          <Download size={15} />
+          Préparer hors-ligne
+        </Button>
         {canUpload && (
           <div className="ml-auto flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setContentForm({})}>

@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import { Logo } from "../../components/ui/Logo";
 import { roleMeta } from "../../data/roleMeta";
 import { ApiError } from "../../lib/api";
+import { studentEntryPath } from "../../lib/spaceStore";
 import { authService } from "../../services/authService";
 import { useAuthStore } from "../../store/authStore";
 import type { User } from "../../types";
@@ -99,7 +100,8 @@ export function RegisterPage() {
       setCreated(user);
       setStep(4);
 
-      const targetPath = roleMeta[user.role]?.home ?? "/app/student";
+      const targetPath =
+        user.role === "student" ? studentEntryPath(user) : roleMeta[user.role]?.home ?? "/app/student";
       setTimeout(() => navigate(targetPath), 1600);
     } catch (e) {
       if (e instanceof ApiError && e.fieldErrors) {

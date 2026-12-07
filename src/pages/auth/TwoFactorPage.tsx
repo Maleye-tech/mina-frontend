@@ -5,6 +5,7 @@ import { Logo } from "../../components/ui/Logo";
 import { Button } from "../../components/ui/Primitives";
 import { ApiError } from "../../lib/api";
 import { roleMeta } from "../../data/roleMeta";
+import { studentEntryPath } from "../../lib/spaceStore";
 import { authService } from "../../services/authService";
 import { useAuthStore } from "../../store/authStore";
 import type { TwoFactorSetup } from "../../types/api";
@@ -55,7 +56,9 @@ export function TwoFactorPage() {
       const safeRedirect =
         redirect && /^\/(app|pro|espace)(?:\/|$)/.test(redirect)
           ? redirect
-          : roleMeta[user.role].home;
+          : user.role === "student"
+            ? studentEntryPath(user)
+            : roleMeta[user.role].home;
       navigate(safeRedirect, { replace: true });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : (e as Error).message);

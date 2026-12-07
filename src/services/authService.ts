@@ -1,4 +1,4 @@
-import { request } from "../lib/api";
+import { ApiError, request } from "../lib/api";
 import type {
   ApiProfile,
   ApiRole,
@@ -151,6 +151,19 @@ export const authService = {
   async me(): Promise<User> {
     const res = await request<{ user: ApiProfile }>("/auth/me");
     return mapProfile(res.user);
+  },
+
+  async meSpace(): Promise<User> {
+    try {
+      const res = await request<{ user: ApiProfile }>("/v1/me/space");
+      return mapProfile(res.user);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        const res = await request<{ user: ApiProfile }>("/auth/me");
+        return mapProfile(res.user);
+      }
+      throw e;
+    }
   },
 
   async updateSettings(input: {
