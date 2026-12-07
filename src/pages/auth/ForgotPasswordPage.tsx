@@ -5,17 +5,25 @@ import { Logo } from "../../components/ui/Logo";
 import { Button } from "../../components/ui/Primitives";
 import { Field } from "../../components/auth/Field";
 import { authService } from "../../services/authService";
+import { errorMessage } from "../../lib/api";
 
 export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    await authService.requestPasswordReset(value);
-    setSent(true);
-    setLoading(false);
+    setError("");
+    try {
+      await authService.forgotPassword(value);
+      setSent(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
   return (
     <div className="flex min-h-screen items-center justify-center bg-canvas px-5 dark:bg-[#09111f]">
@@ -33,11 +41,14 @@ export function ForgotPasswordPage() {
         ) : (
           <form onSubmit={submit}>
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Entre ton email ou ton numéro de téléphone. Nous t’enverrons un lien sécurisé.
+              Entre ton email. Nous t’enverrons un lien sécurisé.
             </p>
             <div className="mt-6">
-              <Field label="Email ou téléphone" value={value} onChange={setValue} />
+              <Field label="Email" value={value} onChange={setValue} />
             </div>
+            {error && (
+              <p className="mt-3 text-xs font-bold text-red-600 dark:text-red-400">{error}</p>
+            )}
             <Button className="mt-5 w-full" disabled={loading}>
               {loading ? "Envoi en cours..." : "Envoyer le lien"}
             </Button>

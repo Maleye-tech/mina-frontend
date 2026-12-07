@@ -1,4 +1,5 @@
 import { ApiError, listOf, qs, request } from "../lib/api";
+import type { Paginated } from "../types/api";
 import type {
   CareAppointment,
   CareAppointmentParams,
@@ -99,6 +100,12 @@ export const careService = {
     return listOf(response);
   },
 
+  getProfessionalAppointmentsPage(
+    params: CareAppointmentParams = {},
+  ): Promise<Paginated<CareAppointment>> {
+    return request<Paginated<CareAppointment>>(`/pro/appointments${qs(params)}`);
+  },
+
   async getProfessionalAppointment(id: number | string): Promise<CareAppointment> {
     const response = await request<{ data: CareAppointment }>(appointmentPath("professional", id));
     return response.data;
@@ -188,6 +195,10 @@ export const careService = {
     return listOf(response);
   },
 
+  getProfessionalAlertsPage(params: CareAlertParams = {}): Promise<Paginated<CareUrgentAlert>> {
+    return request<Paginated<CareUrgentAlert>>(`/pro/alerts${qs(params)}`);
+  },
+
   async handleAlert(id: number | string): Promise<CareUrgentAlert> {
     const response = await request<CareAlertResult>(`/pro/alerts/${id}/handle`, {
       method: "POST",
@@ -218,6 +229,10 @@ export const careService = {
       `/appointments${qs(params)}`,
     );
     return listOf(response);
+  },
+
+  getAppointmentsPage(params: CareAppointmentParams = {}): Promise<Paginated<CareAppointment>> {
+    return request<Paginated<CareAppointment>>(`/appointments${qs(params)}`);
   },
 
   async getAppointment(id: number | string): Promise<CareAppointment> {

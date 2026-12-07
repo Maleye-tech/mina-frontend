@@ -1,60 +1,73 @@
-export type SubjectProgress = {
-  subject_id: number;
-  subject_name: string;
-  total_questions?: number;
-  answered_questions?: number;
-  success_rate: number;
-  mastery_percentage: number;
-  level_name?: string;
-};
-
-export type ProgressItem = {
+export type ProgressTaxonomy = {
   id: number;
-  user_id?: number;
-  subject_id?: number;
-  subject_name?: string;
-  category?: string;
-  score?: number;
-  max_score?: number;
-  percentage?: number;
-  time_spent?: number; // seconds
-  date?: string;
-  metadata?: Record<string, unknown>;
-  created_at?: string;
-  updated_at?: string;
+  name: string;
+  slug: string;
 };
 
-export type ProgressStats = {
-  total_study_time?: number; // in hours/minutes
-  total_sessions?: number;
-  average_score?: number;
-  streak_days?: number;
-  qcms_completed?: number;
-  flashcards_reviewed?: number;
-  cases_solved?: number;
-  completion_rate?: number;
-  weekly_activity?: { day: string; minutes: number }[];
-  [key: string]: unknown;
+export type ProgressHistoryItem = {
+  id: number;
+  score: number | null;
+  correct_count: number;
+  total_questions: number;
+  time_spent_seconds: number | null;
+  subject?: ProgressTaxonomy | null;
+  level?: ProgressTaxonomy | null;
+  completed_at: string | null;
 };
 
-export type WeakPoint = {
-  id?: number;
-  subject_id?: number;
-  subject_name: string;
-  topic?: string;
-  difficulty?: string;
-  success_rate: number;
-  total_attempts?: number;
-  recommendation?: string;
-  suggested_action?: string;
+export type ProgressWeakPointQuestion = {
+  id: number;
+  text: string;
+  difficulty: string | null;
+  subject?: ProgressTaxonomy | null;
 };
 
-export type ProgressOverview = {
-  total_sessions: number;
-  average_score: number;
-  total_study_time: number;
-  subjects_progress?: SubjectProgress[];
-  history?: ProgressItem[];
-  recent_scores?: { date: string; score: number }[];
-  [key: string]: unknown;
+export type ProgressWeakPoint = {
+  question_id: number;
+  failure_count: number;
+  last_failed_at: string | null;
+  question: ProgressWeakPointQuestion | null;
+};
+
+export type ProgressWellBeing = {
+  granted: boolean;
+  version?: string | null;
+  recorded_at?: string | null;
+  current_version?: string | null;
+};
+
+export type ProgressSummary = {
+  sessions_count: number;
+  average_score: number | null;
+  best_score: number | null;
+  total_questions: number;
+  correct_answers: number;
+  success_rate: number | null;
+  total_time_spent_seconds: number;
+  recent_history: ProgressHistoryItem[];
+  weak_points: ProgressWeakPoint[];
+  well_being: ProgressWellBeing | null;
+};
+
+export type SubjectProgressStats = {
+  subject_id: number | null;
+  subject: ProgressTaxonomy | null;
+  sessions_count: number;
+  average_score: number | null;
+  best_score: number | null;
+  total_questions: number;
+  correct_answers: number;
+  success_rate: number | null;
+};
+
+export type ProgressHistoryMeta = {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+};
+
+export type ProgressHistoryPage = {
+  data: ProgressHistoryItem[];
+  meta: ProgressHistoryMeta;
 };

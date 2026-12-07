@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router";
 import {
   ArrowRight,
@@ -7,8 +7,6 @@ import {
   CheckCircle2,
   Clock,
   FileQuestion,
-  Flame,
-  LoaderCircle,
   RefreshCw,
   Sparkles,
   Stethoscope,
@@ -17,220 +15,301 @@ import {
 import { Badge, Button, Card } from "../../../components/ui/Primitives";
 import { PageHeader } from "../../../components/dashboard/Common";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { KpiCard, type KpiState } from "../../../components/dashboard/KpiCard";
 import { useAuthStore } from "../../../store/authStore";
-import { dashboardService } from "../../../services/dashboardService";
+import { usePollingResource } from "../../../hooks/usePollingResource";
+import { progressService } from "../../../services/progressService";
 import { flashcardsService } from "../../../services/flashcardsService";
 import { qcmService } from "../../../services/qcmService";
 import { clinicalCasesService } from "../../../services/clinicalCasesService";
-import { errorMessage } from "../../../lib/api";
-import type { StudentDashboardData } from "../../../types/dashboard";
-import type { FlashcardCard, QcmAttempt, ClinicalCaseAttempt } from "../../../types/assessment";
+import {
+  PERIODS,
+  aggregateHistory,
+  comparisonLabel,
+  computeTrend,
+  firstError,
+  formatDateTime,
+  formatDuration,
+  formatNumber,
+  formatPercent,
+  periodLabel,
+  periodWindows,
+  settle,
+  type PeriodKey,
+} from "../../../lib/kpi";
+
+const HISTORY_PAGE_SIZE = 100;
 
 export function StudentHome() {
   const user = useAuthStore((s) => s.user)!;
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [dashboardData, setDashboardData] = useState<StudentDashboardData | null>(null);
-  const [reviewsDue, setReviewsDue] = useState<FlashcardCard[]>([]);
-  const [recentQcm, setRecentQcm] = useState<QcmAttempt[]>([]);
-  const [recentCases, setRecentCases] = useState<ClinicalCaseAttempt[]>([]);
+  const [period, setPeriod] = useState<PeriodKey>("30");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const [dashRes, flashRes, qcmRes, casesRes] = await Promise.allSettled([
-        dashboardService.getStudentDashboard(),
-        flashcardsService.reviewsToday().catch(() => []),
-        qcmService.listSessions(5, 1).catch(() => ({ data: [] })),
-        clinicalCasesService.listAttempts(5, 1).catch(() => ({ data: [] })),
-      ]);
+  const loader = useCallback(async () => {
+    const [summary, flashcards, qcm, cases, historyFirst] = await Promise.all([
+      settle(progressService.getSummary()),
+      settle(flashcardsService.reviewsToday()),
+      settle(qcmService.listSessions(100, 1)),
+      settle(clinicalCasesService.listAttempts(100, 1)),
+      settle(progressService.getHistoryPage({ per_page: HISTORY_PAGE_SIZE, page: 1 })),
+    ]);
 
-      if (dashRes.status === "fulfilled") {
-        setDashboardData(dashRes.value);
-      }
-      if (flashRes.status === "fulfilled") {
-        setReviewsDue(flashRes.value);
-      }
-      if (qcmRes.status === "fulfilled") {
-        setRecentQcm(qcmRes.value.data || []);
-      }
-      if (casesRes.status === "fulfilled") {
-        setRecentCases(casesRes.value.data || []);
-      }
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setLoading(false);
-    }
+    const historySecond =
+      historyFirst.ok && historyFirst.value.meta.last_page > 1
+        ? await settle(
+            progressService.getHistoryPage({ per_page: HISTORY_PAGE_SIZE, page: 2 }),
+          )
+        : null;
+
+    return { summary, flashcards, qcm, cases, historyFirst, historySecond };
   }, []);
 
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
+  const resource = usePollingResource(loader, { intervalMs: 120_000 });
+  const data = resource.data;
 
-  const streak =
-    dashboardData?.streak_days ??
-    (recentQcm.length > 0 || recentCases.length > 0 ? 1 : 0);
+  const historyItems = data
+    ? [
+        ...(data.historyFirst.ok ? data.historyFirst.value.data : []),
+        ...(data.historySecond?.ok ? data.historySecond.value.data : []),
+      ]
+    : [];
 
-  const totalQcmSessions = recentQcm.length;
-  const completedQcm = recentQcm.filter((s) => s.completed_at);
-  const avgQcmScore = completedQcm.length
-    ? Math.round(
-        completedQcm.reduce((acc, c) => acc + (c.score ?? 0), 0) /
-          completedQcm.length,
-      )
-    : null;
+  const historyTotal = data?.historyFirst.ok ? data.historyFirst.value.meta.total : 0;
+  const historyTruncated = Boolean(data) && historyTotal > historyItems.length;
+
+  const windows = periodWindows(period);
+  const current = aggregateHistory(historyItems, windows.current);
+  const previous = aggregateHistory(historyItems, windows.previous);
+
+  const historyState: KpiState = !data
+    ? "loading"
+    : data.historyFirst.ok
+      ? "ready"
+      : data.historyFirst.status === 403
+        ? "forbidden"
+        : "error";
+  const historyError = data && !data.historyFirst.ok ? data.historyFirst.error : undefined;
+
+  const summaryValue = data?.summary.ok ? data.summary.value : null;
+  const qcmList = data?.qcm.ok ? data.qcm.value.data.slice(0, 5) : [];
+  const caseList = data?.cases.ok ? data.cases.value.data.slice(0, 5) : [];
+
+  const stateOf = (
+    result: { ok: boolean; status?: number | null } | null | undefined,
+  ): KpiState => {
+    if (!data || !result) return "loading";
+    if (result.ok) return "ready";
+    return result.status === 403 ? "forbidden" : "error";
+  };
+
+  const allFailed =
+    Boolean(data) &&
+    [data!.summary, data!.historyFirst, data!.flashcards, data!.qcm, data!.cases].every(
+      (result) => !result.ok,
+    );
+  const bannerMessage =
+    resource.error ??
+    (allFailed && data
+      ? firstError(data.summary, data.historyFirst, data.flashcards, data.qcm, data.cases)
+      : null);
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Tableau de bord"
         title={`Bonjour ${user.name.split(" ")[0]}, prêt(e) à avancer ?`}
-        description="Ton programme est synchronisé avec le backend Mina en temps réel."
+        description="Tes indicateurs sont calculés à partir de ton activité réelle enregistrée sur le serveur Mina."
         action={
-          <div className="flex items-center gap-2">
-            <Badge tone="amber">
-              <Flame size={14} className="mr-1.5 fill-amber-500" />
-              Série : {streak} jour{streak > 1 ? "s" : ""}
-            </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-line p-0.5 dark:border-white/10">
+              {PERIODS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={period === option.value}
+                  onClick={() => setPeriod(option.value)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    period === option.value
+                      ? "bg-mina text-white"
+                      : "text-slate-500 hover:text-mina dark:text-slate-400"
+                  }`}
+                >
+                  {option.value === "365" ? "12 mois" : `${option.value} j`}
+                </button>
+              ))}
+            </div>
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => void loadData()}
-              disabled={loading}
-              title="Rafraîchir les données"
+              onClick={() => void resource.refresh()}
+              disabled={resource.isRefreshing}
+              title="Actualiser les données"
             >
-              <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+              <RefreshCw
+                size={14}
+                className={resource.isRefreshing ? "animate-spin" : ""}
+              />
             </Button>
           </div>
         }
       />
 
-      {loading && !dashboardData && recentQcm.length === 0 && (
-        <Card className="flex flex-col items-center justify-center p-12 text-center">
-          <LoaderCircle size={32} className="animate-spin text-mina" />
-          <p className="mt-4 text-sm font-bold text-slate-600 dark:text-slate-300">
-            Chargement de tes données depuis le serveur Mina…
-          </p>
-        </Card>
-      )}
-
-      {error && (
+      {bannerMessage && (
         <Card className="!border-red-200 bg-red-50/50 p-4 dark:!border-red-500/20 dark:bg-red-500/10">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-bold text-red-600 dark:text-red-400">{error}</p>
-            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs font-bold text-red-600 dark:text-red-400">{bannerMessage}</p>
+            <Button size="sm" variant="secondary" onClick={() => void resource.refresh()}>
               Réessayer
             </Button>
           </div>
         </Card>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              Flashcards à réviser
-            </span>
-            <div className="rounded-xl bg-violet-100 p-2 text-violet-600 dark:bg-violet-950/50 dark:text-violet-400">
-              <Brain size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold tracking-tight">
-              {reviewsDue.length}
-            </span>
-            <span className="text-xs font-semibold text-slate-400">aujourd’hui</span>
-          </div>
-          <div className="mt-3">
+      {resource.lastUpdated && (
+        <p className="-mt-3 text-[11px] font-semibold text-slate-400">
+          Dernière actualisation : {resource.lastUpdated.toLocaleTimeString("fr-FR")}
+        </p>
+      )}
+
+      <section aria-label="Performance sur la période" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-ink dark:text-white">
+            Performance · {periodLabel(period)}
+          </h2>
+          {resource.isRefreshing && (
+            <span className="text-[11px] font-semibold text-slate-400">Actualisation…</span>
+          )}
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard
+            label="Taux de réussite"
+            icon={<TrendingUp size={18} />}
+            value={current.successRate === null ? null : formatPercent(current.successRate)}
+            state={historyState}
+            hint={`${formatNumber(current.correctAnswers)} bonnes réponses sur ${formatNumber(
+              current.totalQuestions,
+            )}`}
+            tone="teal"
+            trend={computeTrend(current.successRate, previous.successRate)}
+            trendLabel={comparisonLabel(period)}
+            periodLabel={periodLabel(period)}
+            error={historyError}
+            onRetry={() => void resource.refresh()}
+          />
+          <KpiCard
+            label="Sessions terminées"
+            icon={<CheckCircle2 size={18} />}
+            value={formatNumber(current.sessions)}
+            unit="session(s)"
+            state={historyState}
+            hint={`QCM complétés sur ${periodLabel(period)}`}
+            tone="violet"
+            trend={computeTrend(current.sessions, previous.sessions)}
+            trendLabel={comparisonLabel(period)}
+            periodLabel={periodLabel(period)}
+            error={historyError}
+            onRetry={() => void resource.refresh()}
+          />
+          <KpiCard
+            label="Temps d'étude"
+            icon={<Clock size={18} />}
+            value={formatDuration(current.studySeconds)}
+            state={historyState}
+            hint="Temps cumulé des sessions complétées"
+            tone="amber"
+            trend={computeTrend(current.studySeconds, previous.studySeconds)}
+            trendLabel={comparisonLabel(period)}
+            periodLabel={periodLabel(period)}
+            error={historyError}
+            onRetry={() => void resource.refresh()}
+          />
+          <KpiCard
+            label="Questions traitées"
+            icon={<FileQuestion size={18} />}
+            value={formatNumber(current.totalQuestions)}
+            unit="question(s)"
+            state={historyState}
+            hint={`${formatNumber(current.correctAnswers)} réponses correctes`}
+            tone="slate"
+            trend={computeTrend(current.totalQuestions, previous.totalQuestions)}
+            trendLabel={comparisonLabel(period)}
+            periodLabel={periodLabel(period)}
+            error={historyError}
+            onRetry={() => void resource.refresh()}
+          />
+        </div>
+
+        {historyTruncated && (
+          <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+            Analyse limitée aux {formatNumber(historyItems.length)} sessions les plus récentes
+            (total disponible : {formatNumber(historyTotal)}). Les périodes longues peuvent être
+            incomplètes.
+          </p>
+        )}
+      </section>
+
+      <section aria-label="À faire aujourd'hui" className="grid gap-4 sm:grid-cols-3">
+        <KpiCard
+          label="Flashcards à réviser aujourd'hui"
+          icon={<Brain size={18} />}
+          value={
+            data?.flashcards.ok ? formatNumber(data.flashcards.value.length) : null
+          }
+          unit="carte(s)"
+          state={stateOf(data?.flashcards)}
+          hint="Échéances du jour"
+          tone="violet"
+          error={data && !data.flashcards.ok ? data.flashcards.error : undefined}
+          onRetry={() => void resource.refresh()}
+          footer={
             <Link
               to="/app/student/flashcards"
               className="inline-flex items-center text-xs font-bold text-mina hover:underline"
             >
               Réviser maintenant <ArrowRight size={12} className="ml-1" />
             </Link>
-          </div>
-        </Card>
-
-        <Card className="relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              Sessions QCM
-            </span>
-            <div className="rounded-xl bg-teal-100 p-2 text-teal-600 dark:bg-teal-950/50 dark:text-teal-400">
-              <FileQuestion size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold tracking-tight">
-              {totalQcmSessions}
-            </span>
-            <span className="text-xs font-semibold text-slate-400">récentes</span>
-          </div>
-          <div className="mt-3">
+          }
+        />
+        <KpiCard
+          label="Sessions QCM (total)"
+          icon={<FileQuestion size={18} />}
+          value={data?.qcm.ok ? formatNumber(data.qcm.value.meta.total) : null}
+          unit="session(s)"
+          state={stateOf(data?.qcm)}
+          hint="Toutes sessions confondues"
+          tone="teal"
+          error={data && !data.qcm.ok ? data.qcm.error : undefined}
+          onRetry={() => void resource.refresh()}
+          footer={
             <Link
               to="/app/student/qcm"
               className="inline-flex items-center text-xs font-bold text-mina hover:underline"
             >
               S'entraîner <ArrowRight size={12} className="ml-1" />
             </Link>
-          </div>
-        </Card>
-
-        <Card className="relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              Score moyen QCM
-            </span>
-            <div className="rounded-xl bg-amber-100 p-2 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400">
-              <TrendingUp size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold tracking-tight">
-              {avgQcmScore !== null ? `${avgQcmScore}%` : "—"}
-            </span>
-            <span className="text-xs font-semibold text-slate-400">réussite</span>
-          </div>
-          <div className="mt-3">
-            <Link
-              to="/app/student/progression"
-              className="inline-flex items-center text-xs font-bold text-mina hover:underline"
-            >
-              Voir la progression <ArrowRight size={12} className="ml-1" />
-            </Link>
-          </div>
-        </Card>
-
-        <Card className="relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              Cas cliniques
-            </span>
-            <div className="rounded-xl bg-care-100 p-2 text-care dark:bg-care-950/50">
-              <Stethoscope size={18} />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold tracking-tight">
-              {recentCases.length}
-            </span>
-            <span className="text-xs font-semibold text-slate-400">tentatives</span>
-          </div>
-          <div className="mt-3">
+          }
+        />
+        <KpiCard
+          label="Cas cliniques (total)"
+          icon={<Stethoscope size={18} />}
+          value={data?.cases.ok ? formatNumber(data.cases.value.meta.total) : null}
+          unit="tentative(s)"
+          state={stateOf(data?.cases)}
+          hint="Toutes tentatives confondues"
+          tone="care"
+          error={data && !data.cases.ok ? data.cases.error : undefined}
+          onRetry={() => void resource.refresh()}
+          footer={
             <Link
               to="/app/student/cas"
               className="inline-flex items-center text-xs font-bold text-care hover:underline"
             >
               Diagnostiquer <ArrowRight size={12} className="ml-1" />
             </Link>
-          </div>
-        </Card>
-      </div>
+          }
+        />
+      </section>
 
-      {/* Daily Actions Banner */}
       <Card className="border-mina/30 bg-gradient-to-r from-mina/10 via-teal-50/50 to-transparent p-6 dark:from-mina/20 dark:via-panel dark:to-panel">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="space-y-1">
@@ -241,7 +320,13 @@ export function StudentHome() {
               </h3>
             </div>
             <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
-              Révise tes flashcards, explore les nouveaux cours de la bibliothèque ou teste-toi sur un cas clinique.
+              {summaryValue && summaryValue.sessions_count > 0
+                ? `Tu as déjà complété ${formatNumber(
+                    summaryValue.sessions_count,
+                  )} session(s) pour un taux de réussite global de ${formatPercent(
+                    summaryValue.success_rate,
+                  )}.`
+                : "Commence par une session de QCM ou un cas clinique pour alimenter tes indicateurs."}
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
@@ -261,10 +346,9 @@ export function StudentHome() {
         </div>
       </Card>
 
-      {/* Recent Sessions */}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <div className="flex items-center justify-between pb-3 border-b border-line dark:border-white/10">
+          <div className="flex items-center justify-between border-b border-line pb-3 dark:border-white/10">
             <div className="flex items-center gap-2">
               <FileQuestion size={18} className="text-mina" />
               <h3 className="text-sm font-extrabold">Dernières sessions QCM</h3>
@@ -275,14 +359,18 @@ export function StudentHome() {
           </div>
 
           <div className="mt-4 space-y-3">
-            {recentQcm.length === 0 ? (
+            {!data?.qcm.ok ? (
+              <p className="py-6 text-center text-xs font-bold text-slate-400">
+                {data && !data.qcm.ok ? data.qcm.error : "Chargement…"}
+              </p>
+            ) : qcmList.length === 0 ? (
               <EmptyState
                 icon={<FileQuestion size={20} />}
                 title="Aucune session récente"
                 description="Lance ton premier entraînement QCM pour évaluer tes connaissances."
               />
             ) : (
-              recentQcm.map((session) => (
+              qcmList.map((session) => (
                 <div
                   key={session.id}
                   className="flex items-center justify-between rounded-xl border border-line bg-slate-50/50 p-3.5 dark:border-white/5 dark:bg-white/5"
@@ -293,26 +381,17 @@ export function StudentHome() {
                       {session.subject?.name ? ` · ${session.subject.name}` : ""}
                     </p>
                     <p className="text-[11px] font-semibold text-slate-400">
-                      {session.created_at
-                        ? new Date(session.created_at).toLocaleDateString("fr-FR", {
-                            day: "numeric",
-                            month: "short",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "Récemment"}
+                      {formatDateTime(session.created_at)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {session.completed_at ? (
-                      <Badge tone="teal">
-                        <CheckCircle2 size={12} className="mr-1" />
-                        Score: {session.score ?? 0}%
-                      </Badge>
-                    ) : (
-                      <Badge tone="amber">En cours</Badge>
-                    )}
-                  </div>
+                  {session.completed_at ? (
+                    <Badge tone="teal">
+                      <CheckCircle2 size={12} className="mr-1" />
+                      {session.score === null ? "Score indisponible" : `Score : ${formatPercent(session.score, 0)}`}
+                    </Badge>
+                  ) : (
+                    <Badge tone="amber">En cours</Badge>
+                  )}
                 </div>
               ))
             )}
@@ -320,7 +399,7 @@ export function StudentHome() {
         </Card>
 
         <Card>
-          <div className="flex items-center justify-between pb-3 border-b border-line dark:border-white/10">
+          <div className="flex items-center justify-between border-b border-line pb-3 dark:border-white/10">
             <div className="flex items-center gap-2">
               <Stethoscope size={18} className="text-care" />
               <h3 className="text-sm font-extrabold">Cas cliniques récents</h3>
@@ -331,14 +410,18 @@ export function StudentHome() {
           </div>
 
           <div className="mt-4 space-y-3">
-            {recentCases.length === 0 ? (
+            {!data?.cases.ok ? (
+              <p className="py-6 text-center text-xs font-bold text-slate-400">
+                {data && !data.cases.ok ? data.cases.error : "Chargement…"}
+              </p>
+            ) : caseList.length === 0 ? (
               <EmptyState
                 icon={<Stethoscope size={20} />}
                 title="Aucun cas clinique démarré"
                 description="Entraîne-toi sur des situations réelles guidées pas-à-pas."
               />
             ) : (
-              recentCases.map((attempt) => (
+              caseList.map((attempt) => (
                 <div
                   key={attempt.id}
                   className="flex items-center justify-between rounded-xl border border-line bg-slate-50/50 p-3.5 dark:border-white/5 dark:bg-white/5"
@@ -348,24 +431,17 @@ export function StudentHome() {
                       {attempt.clinical_case?.title ?? `Cas clinique #${attempt.id}`}
                     </p>
                     <p className="text-[11px] font-semibold text-slate-400">
-                      {attempt.created_at
-                        ? new Date(attempt.created_at).toLocaleDateString("fr-FR", {
-                            day: "numeric",
-                            month: "short",
-                          })
-                        : "Récemment"}
+                      {formatDateTime(attempt.created_at)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {attempt.completed_at ? (
-                      <Badge tone="teal">Complété</Badge>
-                    ) : (
-                      <Badge tone="amber">
-                        <Clock size={12} className="mr-1" />
-                        Étape {attempt.current_step ?? 1}
-                      </Badge>
-                    )}
-                  </div>
+                  {attempt.completed_at ? (
+                    <Badge tone="teal">Complété</Badge>
+                  ) : (
+                    <Badge tone="amber">
+                      <Clock size={12} className="mr-1" />
+                      Étape {attempt.current_step ?? 1}
+                    </Badge>
+                  )}
                 </div>
               ))
             )}
