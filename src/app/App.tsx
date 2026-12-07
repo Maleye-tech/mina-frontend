@@ -6,6 +6,7 @@ import { studentEntryPath } from "../lib/spaceStore";
 import { useAuthStore } from "../store/authStore";
 import { useFeaturesStore } from "../store/featuresStore";
 import { Toaster } from "../components/ui/Toaster";
+import { PrivacyManager } from "../components/privacy/PrivacyManager";
 
 export default function App() {
   useEffect(() => {
@@ -32,6 +33,7 @@ export default function App() {
   return (
     <>
       <RouterProvider router={router} />
+      <PrivacyManager router={router} />
       <Toaster />
     </>
   );

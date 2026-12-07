@@ -38,6 +38,7 @@ import { Logo } from "../ui/Logo";
 import { useAuthStore } from "../../store/authStore";
 import { useThemeStore } from "../../store/themeStore";
 import { useOnlineStatus } from "../../hooks/useOnlineStatus";
+import { usePrivacySource } from "../../store/privacyStore";
 import type { Role } from "../../types";
 
 const icons = {
@@ -161,6 +162,7 @@ export function DashboardLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const nav = navByRole[user.role] ?? navByRole.student;
+  usePrivacySource("dashboard-profile-menu", profile);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
