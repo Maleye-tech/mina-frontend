@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Bot,
-  Brain,
   ChevronRight,
   LoaderCircle,
-  MessageCircle,
   Plus,
   Send,
   Sparkles,
@@ -12,96 +10,77 @@ import {
 } from "lucide-react";
 import { Badge, Button, Card } from "../../../components/ui/Primitives";
 import { PageHeader } from "../../../components/dashboard/Common";
-import { EmptyState } from "../../../components/ui/EmptyState";
-import { coachesService } from "../../../services/coachesService";
-import { chatService } from "../../../services/chatService";
+import { Markdown } from "../../../lib/markdown";
+import {
+  coachesService,
+  type CoachStatus,
+  type CoachSessionItem,
+  type CoachMessageItem,
+} from "../../../services/coachesService";
 import { errorMessage } from "../../../lib/api";
 import { useAuthStore } from "../../../store/authStore";
 import type { Coach } from "../../../types/coach";
-import { lastMessageText, type ChatMessage, type Conversation } from "../../../types/chat";
 
 export function CoachPage() {
   const currentUser = useAuthStore((s) => s.user);
   const [coaches, setCoaches] = useState<Coach[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConv, setActiveConv] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [status, setStatus] = useState<CoachStatus | null>(null);
+  const [sessions, setSessions] = useState<CoachSessionItem[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [sending, setSending] = useState(false);
   const [inputText, setInputText] = useState("");
   const [error, setError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
+  const messages: CoachMessageItem[] = activeSession?.messages ?? [];
+
   const loadInitial = useCallback(async () => {
-    setLoading(true);
     setError("");
     try {
-      const [coachList, convList] = await Promise.allSettled([
+      const [coachList, coachStatus, sessionList] = await Promise.allSettled([
         coachesService.list().catch(() => []),
-        chatService.listConversations({ type: "coach" }).catch(() => []),
+        coachesService.status().catch(() => null),
+        coachesService.listSessions().catch(() => []),
       ]);
 
       if (coachList.status === "fulfilled") {
         setCoaches(coachList.value);
       }
-      if (convList.status === "fulfilled") {
-        const convs = convList.value;
-        setConversations(convs);
-        if (convs.length > 0 && !activeConv) {
-          setActiveConv(convs[0]);
+      if (coachStatus.status === "fulfilled" && coachStatus.value) {
+        setStatus(coachStatus.value);
+      }
+      if (sessionList.status === "fulfilled") {
+        const list = sessionList.value;
+        setSessions(list);
+        if (list.length > 0 && activeSessionId === null) {
+          setActiveSessionId(list[0].id);
         }
       }
     } catch (e) {
       setError(errorMessage(e));
-    } finally {
-      setLoading(false);
     }
-  }, [activeConv]);
+  }, [activeSessionId]);
 
   useEffect(() => {
     void loadInitial();
   }, [loadInitial]);
 
-  const loadMessages = useCallback(async (convId: number) => {
-    setMessagesLoading(true);
-    try {
-      const msgs = await chatService.listMessages(convId);
-      setMessages(msgs);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setMessagesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeConv) {
-      void loadMessages(activeConv.id);
-    }
-  }, [activeConv, loadMessages]);
-
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages.length]);
 
   const handleStartConversation = async (coach?: Coach) => {
-    setSending(true);
+    setError("");
     try {
-      const newConv = await chatService.createConversation({
-        title: coach ? `Session avec ${coach.name}` : "Conseils d’études Mina",
-        type: "coach",
-        recipient_id: coach?.id,
-      });
-      setConversations((prev) => [newConv, ...prev]);
-      setActiveConv(newConv);
-      setMessages([]);
+      const title = coach ? `Session avec ${coach.name}` : "Conseils d’études Mina";
+      const newSession = await coachesService.createSession(title);
+      setSessions((prev) => [newSession, ...prev]);
+      setActiveSessionId(newSession.id);
     } catch (e) {
       setError(errorMessage(e));
-    } finally {
-      setSending(false);
     }
   };
 
@@ -111,52 +90,39 @@ export function CoachPage() {
 
     const text = inputText.trim();
     setInputText("");
+    setError("");
 
-    if (!activeConv) {
-      // Create conv first
-      setSending(true);
-      try {
-        const conv = await chatService.createConversation({
-          title: "Conseils d’études Mina",
-          type: "coach",
-          initial_message: text,
-        });
-        setConversations((prev) => [conv, ...prev]);
-        setActiveConv(conv);
-        setMessages([
-          {
-            id: Date.now(),
-            conversation_id: conv.id,
-            is_me: true,
-            sender_name: currentUser?.name ?? "Moi",
-            body: text,
-            created_at: new Date().toISOString(),
-          },
-        ]);
-      } catch (err) {
-        setError(errorMessage(err));
-      } finally {
-        setSending(false);
-      }
-      return;
-    }
-
-    const optimisticMsg: ChatMessage = {
-      id: Date.now(),
-      conversation_id: activeConv.id,
-      is_me: true,
-      sender_name: currentUser?.name ?? "Moi",
-      body: text,
-      created_at: new Date().toISOString(),
-    };
-
-    setMessages((prev) => [...prev, optimisticMsg]);
-    setSending(true);
+    let targetSessionId = activeSessionId;
 
     try {
-      const savedMsg = await chatService.sendMessage(activeConv.id, text);
-      setMessages((prev) =>
-        prev.map((m) => (m.id === optimisticMsg.id ? savedMsg : m)),
+      setSending(true);
+
+      // Si aucune session active, en créer une d'abord
+      if (targetSessionId === null) {
+        const newSession = await coachesService.createSession(text.slice(0, 48));
+        targetSessionId = newSession.id;
+        setSessions((prev) => [newSession, ...prev]);
+        setActiveSessionId(newSession.id);
+      }
+
+      const res = await coachesService.sendMessageToSession(targetSessionId, text);
+
+      // Mettre à jour la session dans la liste avec les nouveaux messages
+      setSessions((prev) =>
+        prev.map((s) => {
+          if (s.id === targetSessionId) {
+            const existingMsgs = s.messages ?? [];
+            const newMsgs = [...existingMsgs];
+            if (res.user_message && !existingMsgs.some((m) => m.id === res.user_message?.id)) {
+              newMsgs.push(res.user_message);
+            }
+            if (res.assistant_message && !existingMsgs.some((m) => m.id === res.assistant_message?.id)) {
+              newMsgs.push(res.assistant_message);
+            }
+            return { ...s, messages: newMsgs, title: s.title === "Conseils d’études Mina" ? text.slice(0, 48) : s.title };
+          }
+          return s;
+        }),
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -183,6 +149,14 @@ export function CoachPage() {
           </Button>
         }
       />
+
+      {status && !status.configured && (
+        <Card className="!border-amber-200 bg-amber-50/70 p-4 dark:!border-amber-500/20 dark:bg-amber-500/10">
+          <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+            Le service Coach IA (Bakeli AI) n’est pas encore activé sur ce serveur (clé manquante).
+          </p>
+        </Card>
+      )}
 
       {error && (
         <Card className="!border-red-200 bg-red-50/50 p-4 dark:!border-red-500/20 dark:bg-red-500/10">
@@ -236,28 +210,29 @@ export function CoachPage() {
 
           <Card className="p-4">
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-400">
-              Historique des échanges
+              Historique des sessions (DB)
             </h3>
             <div className="mt-3 space-y-2">
-              {conversations.length === 0 ? (
+              {sessions.length === 0 ? (
                 <p className="text-center text-xs text-slate-400 py-3">
-                  Aucune conversation archivée
+                  Aucune session enregistrée
                 </p>
               ) : (
-                conversations.map((conv) => {
-                  const preview = lastMessageText(conv);
+                sessions.map((conv) => {
+                  const lastMsg = conv.messages?.[conv.messages.length - 1];
+                  const preview = lastMsg?.body;
                   return (
                     <div
                       key={conv.id}
-                      onClick={() => setActiveConv(conv)}
+                      onClick={() => setActiveSessionId(conv.id)}
                       className={`cursor-pointer rounded-xl border p-3 transition ${
-                        activeConv?.id === conv.id
+                        activeSession?.id === conv.id
                           ? "border-mina bg-mina/5 dark:bg-mina/10"
                           : "border-line hover:border-slate-300 dark:border-white/10"
                       }`}
                     >
                       <p className="text-xs font-extrabold truncate">
-                        {conv.title ?? `Conversation #${conv.id}`}
+                        {conv.title}
                       </p>
                       {preview && (
                         <p className="mt-1 text-[11px] text-slate-400 truncate">
@@ -283,14 +258,16 @@ export function CoachPage() {
                 </div>
                 <div>
                   <h3 className="text-xs font-extrabold">
-                    {activeConv?.title ?? "Mina Copilote IA"}
+                    {activeSession?.title ?? "Mina Copilote IA"}
                   </h3>
                   <p className="text-[10px] font-semibold text-teal-600 dark:text-teal-400">
-                    En ligne · Prêt à t’aider
+                    {status?.configured ? `Connecté (Contextuel) · ${status.model}` : "En attente de configuration IA"}
                   </p>
                 </div>
               </div>
-              <Badge tone="teal">Connecté</Badge>
+              <Badge tone={status?.configured ? "teal" : "amber"}>
+                {status?.configured ? "Connecté" : "Hors service"}
+              </Badge>
             </div>
 
             {/* Chat Body */}
@@ -298,18 +275,14 @@ export function CoachPage() {
               ref={scrollRef}
               className="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50/50 dark:bg-panel/40"
             >
-              {messagesLoading ? (
-                <div className="flex h-full items-center justify-center">
-                  <LoaderCircle size={24} className="animate-spin text-mina" />
-                </div>
-              ) : messages.length === 0 ? (
+              {messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-center p-6 space-y-3">
                   <div className="rounded-2xl bg-mina/10 p-3 text-mina">
                     <Sparkles size={28} />
                   </div>
                   <h4 className="text-sm font-extrabold">Que souhaites-tu travailler aujourd’hui ?</h4>
                   <p className="text-xs text-slate-500 max-w-sm">
-                    Pose une question sur une pathologie, un traitement, ou demande une explication détaillée d'un mécanisme biologique.
+                    Pose une question sur une pathologie, un traitement, ou demande une explication détaillée d'un mécanisme biologique. Le coach s'adapte à ton profil.
                   </p>
                   <div className="flex flex-wrap justify-center gap-2 mt-2">
                     {[
@@ -330,7 +303,7 @@ export function CoachPage() {
                 </div>
               ) : (
                 messages.map((m) => {
-                  const isMe = m.is_me ?? m.sender_id === currentUser?.id;
+                  const isMe = m.role === "user";
                   return (
                     <div
                       key={m.id}
@@ -348,7 +321,7 @@ export function CoachPage() {
                             : "bg-white border border-line text-slate-800 dark:border-white/10 dark:bg-panel dark:text-slate-200 rounded-bl-sm"
                         }`}
                       >
-                        <p>{m.body}</p>
+                        {isMe ? <p>{m.body}</p> : <Markdown content={m.body} />}
                         <span
                           className={`mt-1.5 block text-[9px] font-bold ${
                             isMe ? "text-white/70" : "text-slate-400"
@@ -364,7 +337,7 @@ export function CoachPage() {
                       </div>
                       {isMe && (
                         <div className="flex-shrink-0 rounded-xl bg-slate-200 p-2 text-slate-700 h-8 w-8 flex items-center justify-center dark:bg-white/10 dark:text-slate-300">
-                          <User size={16} />
+                          {currentUser?.name?.[0]?.toUpperCase() ?? <User size={16} />}
                         </div>
                       )}
                     </div>
@@ -375,7 +348,7 @@ export function CoachPage() {
 
             {/* Input Bar */}
             <form
-              onSubmit={handleSendMessage}
+              onSubmit={(e) => void handleSendMessage(e)}
               className="flex items-center gap-2 border-t border-line p-3 dark:border-white/10 bg-white dark:bg-panel"
             >
               <input
