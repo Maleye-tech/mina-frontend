@@ -83,3 +83,56 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+html[data-privacy-sensitive="true"] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-privacy-sensitive="true"] input,
+html[data-privacy-sensitive="true"] textarea,
+html[data-privacy-sensitive="true"] select,
+html[data-privacy-sensitive="true"] [contenteditable="true"] {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#mina-privacy-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: #fafaf7;
+}
+
+html[data-privacy-veil="visible"] #mina-privacy-shield {
+  display: flex;
+}
+
+.dark #mina-privacy-shield {
+  background: #09111f;
+}
+
+@media print {
+  html[data-privacy-sensitive="true"] body * {
+    visibility: hidden !important;
+  }
+
+  html[data-privacy-sensitive="true"] body::before {
+    content: "Mina — contenu confidentiel, impression désactivée";
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    visibility: visible;
+    background: #ffffff;
+    color: #0b2545;
+    font: 700 1rem/1.5 var(--font-sans);
+    text-align: center;
+  }
+}

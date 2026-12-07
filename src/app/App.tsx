@@ -4,6 +4,7 @@ import { router } from "./routes";
 import { setUnauthorizedHandler } from "../lib/api";
 import { useAuthStore } from "../store/authStore";
 import { Toaster } from "../components/ui/Toaster";
+import { PrivacyManager } from "../components/privacy/PrivacyManager";
 
 export default function App() {
   useEffect(() => {
@@ -22,6 +23,7 @@ export default function App() {
   return (
     <>
       <RouterProvider router={router} />
+      <PrivacyManager router={router} />
       <Toaster />
     </>
   );
