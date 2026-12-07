@@ -60,7 +60,7 @@ function PrivacyPanel() {
         </div>
       </div>
       <Link to="/mina-care">
-        <Button className="mt-6 bg-white text-care hover:bg-violet-50">
+        <Button className="mt-6 bg-white/12 text-care hover:bg-violet-50">
           Découvrir l’espace <ArrowRight size={16} />
         </Button>
       </Link>

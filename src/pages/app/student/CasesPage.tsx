@@ -331,7 +331,7 @@ export function CasesPage() {
     <>
       <PageHeader
         eyebrow="Pratique clinique"
-        title="Cas cliniques d’Afrique de l’Ouest"
+        title="Cas cliniques"
         description="Raisonne sur des situations proches de ta future pratique."
         action={
           mode !== "list" ? (

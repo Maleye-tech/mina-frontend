@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, CheckCircle2, Plus } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+
+import { CalendarDays, CheckCircle2, Users, X } from "lucide-react";
 import { Link } from "react-router";
 import {
   AppointmentCard,
@@ -10,10 +17,16 @@ import {
   ErrorBanner,
   formatCareDate,
 } from "../../../components/care/CarePrimitives";
+
+import { chatService } from "../../../services/chatService";
+import { toast } from "../../../store/toastStore";
 import { Button, Card } from "../../../components/ui/Primitives";
 import { ApiError, errorMessage } from "../../../lib/api";
 import { careService } from "../../../services/careService";
-import type { CareAppointment, CareAppointmentStatus } from "../../../types/care";
+import type {
+  CareAppointment,
+  CareAppointmentStatus,
+} from "../../../types/care";
 
 type StatusFilter = CareAppointmentStatus | "all";
 type Mutation = "accept" | "cancel" | null;
@@ -30,7 +43,9 @@ const statusOptions: { value: StatusFilter; label: string }[] = [
 ];
 
 function canCancel(appointment: CareAppointment): boolean {
-  return ["requested", "pending", "proposed", "confirmed"].includes(appointment.status);
+  return ["requested", "pending", "proposed", "confirmed"].includes(
+    appointment.status,
+  );
 }
 
 export function CareAppointmentsPage() {
@@ -42,8 +57,21 @@ export function CareAppointmentsPage() {
   const [mutationError, setMutationError] = useState("");
   const [mutation, setMutation] = useState<Mutation>(null);
   const [mutationId, setMutationId] = useState<number | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<CareAppointment | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<CareAppointment | null>(
+    null,
+  );
   const requestId = useRef(0);
+
+  // Demande à un ambassadeur
+  const [showAmbassadorModal, setShowAmbassadorModal] = useState(false);
+
+  const [ambassadorTopic, setAmbassadorTopic] = useState(
+    "Soutien méthodologique & moral",
+  );
+
+  const [ambassadorNotes, setAmbassadorNotes] = useState("");
+
+  const [requestingAmbassador, setRequestingAmbassador] = useState(false);
 
   const load = useCallback(
     async (showLoading = true) => {
@@ -61,7 +89,8 @@ export function CareAppointmentsPage() {
         if (currentRequest !== requestId.current) return;
         setLoadError(errorMessage(reason));
       } finally {
-        if (showLoading && currentRequest === requestId.current) setLoading(false);
+        if (showLoading && currentRequest === requestId.current)
+          setLoading(false);
       }
     },
     [status],
@@ -93,7 +122,8 @@ export function CareAppointmentsPage() {
       await load(false);
     } catch (reason) {
       setMutationError(errorMessage(reason));
-      if (reason instanceof ApiError && reason.status === 422) await load(false);
+      if (reason instanceof ApiError && reason.status === 422)
+        await load(false);
     } finally {
       setMutation(null);
       setMutationId(null);
@@ -110,16 +140,47 @@ export function CareAppointmentsPage() {
     try {
       await careService.cancelAppointment(target.id);
       setCancelTarget(null);
-      setNotice("Le rendez-vous a été annulé. Le créneau est de nouveau disponible.");
+      setNotice(
+        "Le rendez-vous a été annulé. Le créneau est de nouveau disponible.",
+      );
       await load(false);
     } catch (reason) {
       setCancelTarget(null);
       setMutationError(errorMessage(reason));
-      if (reason instanceof ApiError && reason.status === 422) await load(false);
+      if (reason instanceof ApiError && reason.status === 422)
+        await load(false);
     } finally {
       setMutation(null);
       setMutationId(null);
     }
+  };
+
+  const handleRequestAmbassador = async (e: FormEvent) => {
+    e.preventDefault();
+
+    if (requestingAmbassador) return;
+
+    setRequestingAmbassador(true);
+
+
+    try {
+      const response = await chatService.requestAmbassador({
+        topic: ambassadorTopic,
+        notes: ambassadorNotes.trim() || undefined,
+      });
+
+      toast.success(
+        response.message || "Ta demande a été envoyée à un ambassadeur.",
+      );
+
+      setShowAmbassadorModal(false);
+      setAmbassadorNotes("");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setRequestingAmbassador(false);
+    }
+
   };
 
   return (
@@ -129,12 +190,10 @@ export function CareAppointmentsPage() {
         title="Mes rendez-vous"
         description="Suis tes demandes, accepte un nouveau créneau et retrouve tes échanges confirmés."
         actions={
-          <Link
-            to="/espace/accompagnement"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-mina px-4 text-sm font-bold text-white hover:bg-mina-dark"
-          >
-            <Plus size={17} /> Prendre rendez-vous
-          </Link>
+          <Button type="button" onClick={() => setShowAmbassadorModal(true)}>
+            <Users size={17} className="mr-2" />
+            Discuter avec un ambassadeur
+          </Button>
         }
       />
 
@@ -170,7 +229,9 @@ export function CareAppointmentsPage() {
         </div>
       )}
 
-      {loadError && <ErrorBanner message={loadError} onRetry={() => void load()} />}
+      {loadError && (
+        <ErrorBanner message={loadError} onRetry={() => void load()} />
+      )}
       {mutationError && <ErrorBanner message={mutationError} />}
 
       {loading ? (
@@ -178,22 +239,31 @@ export function CareAppointmentsPage() {
       ) : appointments.length === 0 && !loadError ? (
         <EmptyState
           icon={<CalendarDays size={22} />}
-          title={status === "all" ? "Aucun rendez-vous" : "Aucun rendez-vous avec ce statut"}
+          title={
+            status === "all"
+              ? "Aucun rendez-vous"
+              : "Aucun rendez-vous avec ce statut"
+          }
           description={
             status === "all"
-              ? "Choisis un professionnel et un créneau pour envoyer ta première demande."
+              ? "Tu n'as pas encore de rendez-vous. Tu peux échanger avec un étudiant ambassadeur pour obtenir un accompagnement."
               : "Modifie le filtre pour consulter tes autres rendez-vous."
           }
           action={
             status === "all" ? (
-              <Link
-                to="/espace/accompagnement"
-                className="inline-flex min-h-11 items-center rounded-xl bg-mina px-5 text-sm font-bold text-white"
+              <Button
+                type="button"
+                onClick={() => setShowAmbassadorModal(true)}
               >
-                Trouver un professionnel
-              </Link>
+                <Users size={16} className="mr-2" />
+                Discuter avec un ambassadeur
+              </Button>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => setStatus("all")}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setStatus("all")}
+              >
                 Voir tous les rendez-vous
               </Button>
             )
@@ -202,7 +272,8 @@ export function CareAppointmentsPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {appointments.map((appointment) => {
-            const isMutating = mutation !== null && mutationId === appointment.id;
+            const isMutating =
+              mutation !== null && mutationId === appointment.id;
             return (
               <AppointmentCard
                 key={appointment.id}
@@ -241,6 +312,108 @@ export function CareAppointmentsPage() {
               />
             );
           })}
+        </div>
+      )}
+
+      {/* Demande à un ambassadeur */}
+      {showAmbassadorModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!requestingAmbassador) {
+              setShowAmbassadorModal(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <Card className="relative p-6">
+              <button
+                type="button"
+                aria-label="Fermer"
+                disabled={requestingAmbassador}
+                onClick={() => setShowAmbassadorModal(false)}
+                className="absolute right-4 top-4 rounded-xl p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+
+              <h3 className="flex items-center gap-2 text-base font-extrabold">
+                <Users size={19} className="text-mina" />
+                Discuter avec un ambassadeur
+              </h3>
+
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                Envoie une demande à un étudiant ambassadeur pour échanger et
+                obtenir un accompagnement.
+              </p>
+
+              <form
+                onSubmit={handleRequestAmbassador}
+                className="mt-5 space-y-4"
+              >
+                <div>
+                  <label className="text-xs font-bold text-ink dark:text-white">
+                    Thématique d'échange
+                  </label>
+
+                  <select
+                    value={ambassadorTopic}
+                    onChange={(e) => setAmbassadorTopic(e.target.value)}
+                    disabled={requestingAmbassador}
+                    className="mt-2 h-11 w-full rounded-xl border border-line bg-transparent px-3 text-sm outline-none focus:border-mina dark:border-white/10 dark:bg-panel"
+                  >
+                    <option value="Soutien méthodologique & moral">
+                      Soutien méthodologique & moral
+                    </option>
+
+                    <option value="Orientation & choix de spécialité">
+                      Orientation & choix de spécialité
+                    </option>
+
+                    <option value="Conseils examens & concours">
+                      Conseils examens & concours
+                    </option>
+
+                    <option value="Intégration & vie universitaire">
+                      Intégration & vie universitaire
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-ink dark:text-white">
+                    Ton message (facultatif)
+                  </label>
+
+                  <textarea
+                    rows={4}
+                    value={ambassadorNotes}
+                    onChange={(e) => setAmbassadorNotes(e.target.value)}
+                    disabled={requestingAmbassador}
+                    placeholder="Explique brièvement ce dont tu souhaites discuter..."
+                    className="mt-2 w-full rounded-xl border border-line bg-transparent p-3 text-sm outline-none focus:border-mina dark:border-white/10"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={requestingAmbassador}
+                    onClick={() => setShowAmbassadorModal(false)}
+                  >
+                    Annuler
+                  </Button>
+
+                  <Button type="submit" disabled={requestingAmbassador}>
+                    {requestingAmbassador
+                      ? "Envoi en cours..."
+                      : "Envoyer la demande"}
+                  </Button>
+                </div>
+              </form>
+            </Card>
+          </div>
         </div>
       )}
 

@@ -25,7 +25,7 @@ const faqs: [string, string][] = [
   ],
   [
     "Les contenus sont-ils adaptés au Sénégal ?",
-    "Oui. Les matières, cas cliniques et recommandations sont contextualisés pour l’Afrique de l’Ouest.",
+    "Oui. Les matières, cas cliniques et recommandations sont adaptés au contexte local.",
   ],
   [
     "Qui sont les ambassadeurs ?",
