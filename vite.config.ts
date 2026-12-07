@@ -5,7 +5,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import path from "node:path";
 
 const apiTarget =
-  process.env.VITE_API_PROXY_TARGET || "https://mina-backend-j03f.onrender.com";
+  process.env.VITE_API_PROXY_TARGET || "http://localhost:8000";
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig({
