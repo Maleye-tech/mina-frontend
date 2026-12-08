@@ -1,7 +1,8 @@
 import { Link } from "react-router";
+import { motion, type Variants } from "motion/react";
 import { ArrowRight, CloudOff, HeartHandshake, ShieldCheck, Smartphone, Sparkles } from "lucide-react";
 import { Badge, Button } from "../../../components/ui/Primitives";
-import { AppMockup } from "../../../components/landing/AppMockup";
+import { HeroVisual } from "./HeroVisual";
 
 const TRUST_ITEMS = [
   [CloudOff, "Fonctionne hors-ligne"],
@@ -9,45 +10,65 @@ const TRUST_ITEMS = [
   [Smartphone, "Wave & Orange Money"],
 ] as const;
 
+const container: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.12, delayChildren: 0.05 } },
+};
+const item: Variants = {
+  hidden: { opacity: 0, y: 26 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } },
+};
+
 export function HeroSection() {
   return (
-    <section className="pattern overflow-hidden px-5 pb-24 pt-16 md:pb-32 md:pt-24">
-      <div className="mx-auto grid max-w-7xl items-center gap-16 lg:grid-cols-[1.02fr_.98fr] lg:px-3">
-        <div>
-          <Badge tone="amber">
-            <Sparkles size={13} className="mr-1.5" />
-            Pensé au Sénégal, pour l’Afrique
-          </Badge>
-          <h1 className="mt-6 text-balance text-5xl font-extrabold leading-[1.08] tracking-[-.045em] md:text-6xl">
-            Réussis tes études de santé. <span className="text-mina">Prends soin de toi.</span>
-          </h1>
-          <p className="mt-6 max-w-xl text-lg leading-8 text-slate-600 dark:text-slate-300">
+    <section className="relative overflow-hidden bg-[#f2f7f5] px-5 pb-24 pt-14 dark:bg-[#0a1624] md:pb-32 md:pt-24">
+
+      <div className="relative mx-auto grid max-w-7xl items-start gap-14 lg:grid-cols-[1.02fr_.98fr] lg:px-3">
+        <motion.div variants={container} initial="hidden" animate="show">
+          <motion.div variants={item}>
+            <Badge tone="amber">
+              <Sparkles size={13} className="mr-1.5" />
+              Pensé au Sénégal, pour l’Afrique
+            </Badge>
+          </motion.div>
+
+          <motion.h1 variants={item}
+            className="mt-6 text-balance text-5xl font-extrabold leading-[1.06] tracking-[-.045em] md:text-6xl xl:text-7xl">
+            Réussis tes études de santé.{" "}
+            <span className="text-shimmer">Prends soin de toi.</span>
+          </motion.h1>
+
+          <motion.p variants={item} className="mt-6 max-w-xl text-lg leading-8 text-slate-600 dark:text-slate-300">
             Cours, QCM, coach d’études et soutien psychosocial : Mina t’accompagne chaque jour,
             même sans connexion.
-          </p>
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          </motion.p>
+
+          <motion.div variants={item} className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link to="/register">
-              <Button className="w-full sm:w-auto">
-                Commencer gratuitement <ArrowRight size={17} />
+              <Button className="group w-full shadow-lg shadow-mina/25 transition hover:-translate-y-0.5 hover:shadow-xl hover:shadow-mina/30 sm:w-auto">
+                Commencer gratuitement
+                <ArrowRight size={17} className="transition group-hover:translate-x-1" />
               </Button>
             </Link>
             <Link to="/mina-care">
-              <Button variant="secondary" className="w-full sm:w-auto">
+              <Button variant="secondary" className="w-full transition hover:-translate-y-0.5 sm:w-auto">
                 <HeartHandshake size={17} className="text-care" />
                 Découvrir Mina Care
               </Button>
             </Link>
-          </div>
-          <div className="mt-8 flex flex-wrap gap-x-5 gap-y-3 text-xs font-bold text-slate-500 dark:text-slate-400">
+          </motion.div>
+
+          <motion.div variants={item} className="mt-9 flex flex-wrap gap-x-5 gap-y-3 text-xs font-bold text-slate-500 dark:text-slate-400">
             {TRUST_ITEMS.map(([Icon, t]) => (
               <span key={t} className="flex items-center gap-1.5">
                 <Icon size={16} className="text-mina" />
                 {t}
               </span>
             ))}
-          </div>
-        </div>
-        <AppMockup />
+          </motion.div>
+        </motion.div>
+
+        <HeroVisual />
       </div>
     </section>
   );
